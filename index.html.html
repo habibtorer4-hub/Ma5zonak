@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<title>HW AI</title>
+
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<style>
+body { font-family: Arial; background:#111; color:#fff; padding:20px }
+input, select { padding:8px; margin:5px; width:100% }
+button { padding:10px; margin:5px; cursor:pointer }
+.card { background:#222; padding:10px; margin:10px 0; border-radius:8px }
+img { max-width:100px }
+</style>
+</head>
+
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+
+const { useState, useEffect } = React;
+
+/* ================== Helpers ================== */
+
+const CAT_MAP = {
+  "كهرباء": "electric",
+  "بناء": "construction",
+  "أدوات منزلية": "home",
+  "زراعة": "garden",
+  "عام": "general"
+};
+
+function parseAI(text) {
+  try {
+    const match = text.match(/\{[\s\S]*\}/);
+    return JSON.parse(match[0]);
+  } catch {
+    return null;
+  }
+}
+
+// ✅ Gemini بدل Poe
+async function analyzeWithGemini(base64Image) {
+  const API_KEY = "AIzaSyDnsr9CuJaMB0oyQ7wgImZOO8cgggZ6hRA";
+
+  const prompt = `
+أنت خبير في منتجات الخردوات.
+أرجع JSON فقط:
+
+{
+"name":"اسم المنتج",
+"brand":"الماركة",
+"specs":"المواصفات",
+"suggestedPrice":100,
+"category":"كهرباء | بناء | أدوات منزلية | زراعة | عام"
+}
+`;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: "image/jpeg",
+                data: base64Image.split(",")[1]
+              }
+            }
+          ]
+        }]
+      })
+    }
+  );
+
+  const data = await res.json();
+  return data?.candidates?.[0]?.content?.parts?.[0]?.text;
+}
+
+/* ================== App ================== */
+
+function App() {
+
+  const [products, setProducts] = useState([]);
+
+  const [form, setForm] = useState({
+    name: "",
+    brand: "",
+    specs: "",
+    price: "",
+    category: "general",
+    image: ""
+  });
+
+  const [aiLoading, setAiLoading] = useState(false);
+
+  // حفظ
+  useEffect(() => {
+    localStorage.setItem("products", JSON.stringify(products));
+  }, [products]);
+
+  // تحميل
+  useEffect(() => {
+    const saved = localStorage.getItem("products");
+    if (saved) setProducts(JSON.parse(saved));
+  }, []);
+
+  function handleImage(e) {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm(prev => ({ ...prev, image: reader.result }));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // 🔥 AI الجديد
+  async function analyzeAI() {
+    if (!form.image) {
+      alert("ارفع صورة أولاً");
+      return;
+    }
+
+    setAiLoading(true);
+
+    try {
+      const text = await analyzeWithGemini(form.image);
+
+      if (!text) {
+        alert("لا يوجد رد من AI");
+        setAiLoading(false);
+        return;
+      }
+
+      const data = parseAI(text);
+
+      if (data) {
+        setForm(prev => ({
+          ...prev,
+          name: data.name || prev.name,
+          brand: data.brand || prev.brand,
+          specs: data.specs || prev.specs,
+          price: data.suggestedPrice || prev.price,
+          category: CAT_MAP[data.category] || prev.category
+        }));
+      } else {
+        alert("فشل قراءة JSON");
+      }
+
+    } catch (err) {
+      console.error(err);
+      alert("خطأ في الاتصال");
+    }
+
+    setAiLoading(false);
+  }
+
+  function addProduct() {
+    setProducts([...products, form]);
+    setForm({
+      name: "",
+      brand: "",
+      specs: "",
+      price: "",
+      category: "general",
+      image: ""
+    });
+  }
+
+  return (
+    <div>
+
+      <h2>إضافة منتج</h2>
+
+      <input placeholder="اسم المنتج"
+        valuetype
